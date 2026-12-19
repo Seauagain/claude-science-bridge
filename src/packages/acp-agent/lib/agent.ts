@@ -18,7 +18,13 @@ import { savedArtifacts } from "./artifact-links.ts";
 import { INVALID_PARAMS, rethrowAsRequestError } from "./errors.ts";
 import { FileReferences } from "./file-references.ts";
 import { createFolderProjects } from "./folder-project.ts";
-import { HISTORY_COMMAND, historyUpdates, locatedTranscript, OPEN_COMMAND } from "./history.ts";
+import {
+  COMPACT_COMMAND,
+  HISTORY_COMMAND,
+  historyUpdates,
+  locatedTranscript,
+  OPEN_COMMAND,
+} from "./history.ts";
 import { conversationsWithoutSession } from "./importable.ts";
 import { askingWayOf } from "./input-requests.ts";
 import { answerPrompt, type Session } from "./prompt.ts";
@@ -234,7 +240,7 @@ async function offerCommands(client: AgentContext, sessionId: string): Promise<v
     sessionId,
     update: {
       sessionUpdate: "available_commands_update",
-      availableCommands: [HISTORY_COMMAND, OPEN_COMMAND],
+      availableCommands: [HISTORY_COMMAND, OPEN_COMMAND, COMPACT_COMMAND],
     },
   });
 }

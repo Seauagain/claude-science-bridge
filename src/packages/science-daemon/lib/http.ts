@@ -4,11 +4,19 @@ import type { Login } from "./login.ts";
 import { withinTimeLimit } from "./time-limit.ts";
 import { isRecord, type JsonRecord } from "./validate.ts";
 
+/** Per-request overrides for {@link DaemonHttp.post}. */
+export interface PostOptions {
+  /** Overrides the connection's default request timeout, in milliseconds. */
+  readonly timeoutMs?: number;
+  /** Cancels the HTTP request before the daemon answers. */
+  readonly signal?: AbortSignal;
+}
+
 /** Logged-in JSON requests against the daemon's `/api` routes. */
 export interface DaemonHttp {
   /** `path` is relative to `/api` and starts with a slash. Returns the parsed JSON body. */
   get(path: string): Promise<unknown>;
-  post(path: string, body?: unknown): Promise<unknown>;
+  post(path: string, body?: unknown, options?: PostOptions): Promise<unknown>;
   /** Sends one file as a `multipart/form-data` body, in its field `file`. */
   upload(path: string, file: UploadedFile): Promise<unknown>;
   /**
@@ -61,6 +69,7 @@ export function createDaemonHttp(access: DaemonAccess): DaemonHttp {
     path: string,
     payload: Payload,
     mostBytes = Number.POSITIVE_INFINITY,
+    options?: PostOptions,
   ): Promise<HttpAnswer> => {
     const { endpoint } = access;
     const headers: Record<string, string> = { cookie: login.cookieHeader };
@@ -71,22 +80,27 @@ export function createDaemonHttp(access: DaemonAccess): DaemonHttp {
       headers["x-operon-csrf"] = login.csrfToken;
       headers.origin = endpoint.origin;
     }
-    return withinTimeLimit(access.requestTimeoutMs, async (signal) => {
-      const response = await fetch(`${endpoint.baseUrl}/api${path}`, {
-        method,
-        headers,
-        signal,
-        ...bodyOf(payload),
-      });
-      const answer = { status: response.status, ok: response.ok, headers: response.headers };
-      // Only a file is ever too long: an error is read whatever its length, to be reported.
-      if (response.ok && Number(response.headers.get("content-length")) > mostBytes) {
-        await response.body?.cancel();
-        return { ...answer, body: undefined, text: "" };
-      }
-      const body = new Uint8Array(await response.arrayBuffer());
-      return { ...answer, body, text: new TextDecoder().decode(body) };
-    });
+    return withinTimeLimit(
+      options?.timeoutMs ?? access.requestTimeoutMs,
+      async (signal) => {
+        const response = await fetch(`${endpoint.baseUrl}/api${path}`, {
+          method,
+          headers,
+          signal,
+          ...bodyOf(payload),
+        });
+        const answer = { status: response.status, ok: response.ok, headers: response.headers };
+        // Only a file is ever too long: an error is read whatever its length, to be reported.
+        if (response.ok && Number(response.headers.get("content-length")) > mostBytes) {
+          await response.body?.cancel();
+          return { ...answer, body: undefined, text: "" };
+        }
+        const body = new Uint8Array(await response.arrayBuffer());
+        return { ...answer, body, text: new TextDecoder().decode(body) };
+      },
+      "",
+      options?.signal,
+    );
   };
 
   /** The daemon's answer to a request, once it is not an error. */
@@ -95,16 +109,31 @@ export function createDaemonHttp(access: DaemonAccess): DaemonHttp {
     path: string,
     body?: Payload,
     mostBytes?: number,
+    options?: PostOptions,
   ): Promise<HttpAnswer> => {
     const login = access.login;
-    let answer = await exchange(login, method, path, body, mostBytes);
+    let answer = await exchange(login, method, path, body, mostBytes, options);
     // A 401 means the login is gone. The daemon did not act on the request, so it is safe to
     // send it again.
     if (answer.status === 401) {
-      answer = await exchange(await access.renewLogin(login), method, path, body, mostBytes);
+      answer = await exchange(
+        await access.renewLogin(login),
+        method,
+        path,
+        body,
+        mostBytes,
+        options,
+      );
       if (answer.status === 401) throw newLoginRejected();
     } else if (hasStaleCsrfToken(answer)) {
-      answer = await exchange(await access.refreshCsrfToken(login), method, path, body, mostBytes);
+      answer = await exchange(
+        await access.refreshCsrfToken(login),
+        method,
+        path,
+        body,
+        mostBytes,
+        options,
+      );
     }
 
     if (!answer.ok) {
@@ -117,9 +146,14 @@ export function createDaemonHttp(access: DaemonAccess): DaemonHttp {
     return answer;
   };
 
-  const send = async (method: "GET" | "POST", path: string, body?: Payload): Promise<unknown> => {
+  const send = async (
+    method: "GET" | "POST",
+    path: string,
+    body?: Payload,
+    options?: PostOptions,
+  ): Promise<unknown> => {
     const call = `${method} ${path}`;
-    const answer = await answerTo(method, path, body);
+    const answer = await answerTo(method, path, body, undefined, options);
     if (answer.text === "") return undefined;
     try {
       return JSON.parse(answer.text);
@@ -132,7 +166,8 @@ export function createDaemonHttp(access: DaemonAccess): DaemonHttp {
 
   return {
     get: (path) => send("GET", path),
-    post: (path, body) => send("POST", path, body === undefined ? undefined : { json: body }),
+    post: (path, body, options) =>
+      send("POST", path, body === undefined ? undefined : { json: body }, options),
     upload: (path, file) => send("POST", path, { file }),
     async download(path, mostBytes) {
       const { headers, body } = await answerTo("GET", path, undefined, mostBytes);

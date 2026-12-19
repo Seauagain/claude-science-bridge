@@ -5,6 +5,7 @@
  */
 export type { ArtifactFile } from "./lib/artifacts.ts";
 export type { AttachmentFile } from "./lib/attachments.ts";
+export type { CompactionResult } from "./lib/compact.ts";
 export { type ConnectOptions, connectScienceDaemon, type ScienceDaemon } from "./lib/connect.ts";
 export type { Conversation } from "./lib/conversations.ts";
 export { ScienceDaemonError, type ScienceDaemonErrorKind } from "./lib/errors.ts";

@@ -45,6 +45,7 @@ export class FakeConversations {
   readonly #scripts: ReplyScript[] = [];
   readonly #intentIds = new Set<string>();
   readonly #cancelRequests: string[] = [];
+  readonly #compactRequests: string[] = [];
   readonly #inputResponses: JsonRecord[] = [];
   /** Callers of {@link nextTranscriptRead} that are still waiting. */
   readonly #awaitingTranscriptRead: (() => void)[] = [];
@@ -84,6 +85,10 @@ export class FakeConversations {
 
   cancelRequests(): string[] {
     return [...this.#cancelRequests];
+  }
+
+  compactRequests(): string[] {
+    return [...this.#compactRequests];
   }
 
   /** Every response to an input request the daemon was sent, oldest first. */
@@ -255,6 +260,34 @@ export class FakeConversations {
     return {
       status: 200,
       body: { root_frame_id: conversation.id, cancelled_frames: running ? [conversation.id] : [] },
+    };
+  }
+
+  /**
+   * `POST /frames/<id>/compact`: archives earlier messages when the conversation has at least
+   * ten messages and is not currently busy, matching the real daemon's threshold.
+   */
+  compact(conversationId: string): Answer {
+    this.#compactRequests.push(conversationId);
+    const conversation = this.#conversations.find(({ id }) => id === conversationId);
+    if (conversation === undefined) return notFound(conversationId);
+    if (conversation.status === "processing" || conversation.status === "awaiting_user_response") {
+      return { status: 409, body: { detail: `Frame is ${conversation.status} — cannot compact` } };
+    }
+    if (conversation.transcript.length < 10) {
+      return { status: 400, body: { detail: "Not enough messages to compact" } };
+    }
+    const kept = 4;
+    const archived = conversation.transcript.length - kept;
+    return {
+      status: 200,
+      body: {
+        status: "ok",
+        messages_archived: archived,
+        cut: false,
+        messages_remaining: kept + 1,
+        compaction_index: 0,
+      },
     };
   }
 

@@ -160,6 +160,10 @@ class FakeDaemon implements FakeScienceDaemon {
     return this.#conversations.cancelRequests();
   }
 
+  compactRequests(): string[] {
+    return this.#conversations.compactRequests();
+  }
+
   nextTranscriptRead(): Promise<void> {
     return this.#conversations.nextTranscriptRead();
   }
@@ -279,6 +283,8 @@ class FakeDaemon implements FakeScienceDaemon {
       return this.#conversations.messages(decodeURIComponent(id), url.searchParams);
     }
     if (target === "POST frames/cancel") return this.#conversations.cancel(decodeURIComponent(id));
+    if (target === "POST frames/compact")
+      return this.#conversations.compact(decodeURIComponent(id));
     if (target === "POST frames/resolve-input") {
       return this.#conversations.resolveInput(
         decodeURIComponent(id),

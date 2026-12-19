@@ -80,6 +80,10 @@ export interface FakeScienceDaemon {
    * requests that found no running turn.
    */
   cancelRequests(): string[];
+  /**
+   * Identifiers of the conversations a manual compact was requested for, oldest request first.
+   */
+  compactRequests(): string[];
   /** Resolves the next time a client is served messages of a conversation's transcript. */
   nextTranscriptRead(): Promise<void>;
 

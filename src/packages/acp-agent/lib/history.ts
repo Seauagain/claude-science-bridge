@@ -62,6 +62,12 @@ export const OPEN_COMMAND = {
   input: { hint: "conversation identifier" },
 } as const;
 
+/** The command a user runs to summarize earlier messages and free up conversation context. */
+export const COMPACT_COMMAND = {
+  name: "compact",
+  description: "Compact earlier messages in this conversation to free up context",
+} as const;
+
 /**
  * Renders a conversation's transcript as Markdown for reading in a thread, in pieces to send
  * one after the other: a heading whenever the speaker changes, then what was said. A tool use is

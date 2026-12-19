@@ -3,6 +3,7 @@ import { DaemonAccess } from "./access.ts";
 import { type ArtifactFile, readArtifact } from "./artifacts.ts";
 import { type AttachmentFile, messageWithAttachments } from "./attachments.ts";
 import { unlessCancelled } from "./cancellation.ts";
+import { type CompactionResult, compactConversation } from "./compact.ts";
 import { readConversationState, readInputRequests } from "./conversation-state.ts";
 import { type Conversation, listConversations } from "./conversations.ts";
 import { locateDaemon } from "./endpoint.ts";
@@ -141,6 +142,14 @@ export interface ScienceDaemon {
    */
   answerInputRequests(conversationId: string, answers: readonly InputAnswer[]): Promise<boolean>;
   /**
+   * Compacts an existing conversation by summarizing earlier messages so more context is free.
+   *
+   * @throws ScienceDaemonError with kind `not-found` when no such conversation exists, `rejected`
+   *   when the daemon refuses (for example too few messages to compact), or `cancelled` when
+   *   `cancel` is aborted.
+   */
+  compactConversation(conversationId: string, cancel?: AbortSignal): Promise<CompactionResult>;
+  /**
    * Closes the connection for good and stops every attempt to restore it. Turns still running
    * stop producing events.
    */
@@ -270,6 +279,13 @@ export async function connectScienceDaemon(options: ConnectOptions): Promise<Sci
     async answerInputRequests(conversationId, answers) {
       await socket.ready();
       return answerInputRequests(http, conversationId, answers);
+    },
+    async compactConversation(conversationId, cancel) {
+      await socket.ready();
+      return compactConversation(http, conversationId, {
+        timeoutMs: timing.compactTimeoutMs,
+        ...(cancel === undefined ? {} : { signal: cancel }),
+      });
     },
     close: () => socket.close(),
   };

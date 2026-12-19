@@ -15,6 +15,12 @@ export interface ConnectionTiming {
    * confirmation. Default: 10 000.
    */
   readonly cancelTimeoutMs: number;
+  /**
+   * How long a manual compaction request (`POST /frames/<id>/compact`) may take before giving up.
+   * Compaction summarizes the conversation with an LLM call on the daemon, so it needs more room
+   * than ordinary REST requests. Default: 300 000.
+   */
+  readonly compactTimeoutMs: number;
   /** How often the event socket is pinged. Default: 25 000, as the daemon's web client does. */
   readonly pingIntervalMs: number;
   /** How long a pong may take before the socket counts as dropped. Default: 10 000. */
@@ -34,6 +40,7 @@ export interface ConnectionTiming {
 export const DEFAULT_TIMING: ConnectionTiming = {
   requestTimeoutMs: 30_000,
   cancelTimeoutMs: 10_000,
+  compactTimeoutMs: 300_000,
   pingIntervalMs: 25_000,
   pongTimeoutMs: 10_000,
   reconnectDelayMs: 1_000,

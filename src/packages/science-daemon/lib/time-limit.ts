@@ -21,14 +21,22 @@ export async function withinTimeLimit<T>(
   timeoutMs: number,
   exchange: (signal: AbortSignal) => Promise<T>,
   purpose = "",
+  cancel?: AbortSignal,
 ): Promise<T> {
-  const signal = AbortSignal.timeout(timeoutMs);
+  if (cancel?.aborted) {
+    throw new ScienceDaemonError("cancelled", "The request was cancelled.");
+  }
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = cancel === undefined ? timeout : AbortSignal.any([timeout, cancel]);
   try {
     return await exchange(signal);
   } catch (cause) {
+    if (cancel?.aborted) {
+      throw new ScienceDaemonError("cancelled", "The request was cancelled.", { cause });
+    }
     throw new ScienceDaemonError(
       "unreachable",
-      signal.aborted
+      timeout.aborted
         ? noAnswerMessage(timeoutMs)
         : `Could not reach Claude Science${purpose}. ` +
             "Check that it is still running (`claude-science status`).",

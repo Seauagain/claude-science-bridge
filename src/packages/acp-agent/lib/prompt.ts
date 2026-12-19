@@ -18,7 +18,13 @@ import { arrangeClientThread } from "./client-thread.ts";
 import { INVALID_REQUEST, rethrowAsRequestError } from "./errors.ts";
 import type { FileReferences } from "./file-references.ts";
 import type { FolderProjects } from "./folder-project.ts";
-import { HISTORY_COMMAND, historyText, locatedTranscript, OPEN_COMMAND } from "./history.ts";
+import {
+  COMPACT_COMMAND,
+  HISTORY_COMMAND,
+  historyText,
+  locatedTranscript,
+  OPEN_COMMAND,
+} from "./history.ts";
 import { type AskingWay, WaitingMessage } from "./input-requests.ts";
 import { type PromptContent, promptContent, promptWords, typedWords } from "./prompt-content.ts";
 import { relayTurn, type ShownToolCalls } from "./relay-turn.ts";
@@ -97,6 +103,9 @@ export async function answerPrompt(
   const text = promptWords(request.prompt).trim();
   if (text === `/${HISTORY_COMMAND.name}`) {
     return showHistory(session, request, surroundings).catch(rethrowAsRequestError);
+  }
+  if (text === `/${COMPACT_COMMAND.name}`) {
+    return compactSession(session, request, surroundings);
   }
   const opened = new RegExp(`^/${OPEN_COMMAND.name}\\s+(\\S+)$`).exec(text)?.[1];
   if (opened !== undefined) {
@@ -188,6 +197,50 @@ async function openConversation(
     catalog === undefined ? {} : settingsInForce(catalog, session),
   );
   return response;
+}
+
+/**
+ * Answers the compact command: asks the daemon to summarize earlier messages in the session's
+ * conversation and reports how many messages were archived.
+ */
+async function compactSession(
+  session: Session,
+  request: PromptRequest,
+  { client, daemon }: PromptSurroundings,
+): Promise<PromptResponse> {
+  if (session.conversationId === undefined) {
+    await client.notify(methods.client.session.update, {
+      sessionId: request.sessionId,
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "This thread has no conversation to compact yet." },
+      },
+    });
+    return { stopReason: "end_turn" };
+  }
+  const cancel = new AbortController();
+  session.activePrompt = cancel;
+  try {
+    const result = await (await daemon()).compactConversation(
+      session.conversationId,
+      cancel.signal,
+    );
+    const text = result.cut
+      ? `Compacted this conversation by trimming ${result.messagesArchived} earlier messages ` +
+        `(${result.messagesRemaining} messages remaining in context).`
+      : `Compacted this conversation: archived ${result.messagesArchived} earlier messages ` +
+        `(${result.messagesRemaining} messages remaining in context).`;
+    await client.notify(methods.client.session.update, {
+      sessionId: request.sessionId,
+      update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+    });
+    return { stopReason: "end_turn" };
+  } catch (error) {
+    if (cancel.signal.aborted) return { stopReason: "cancelled" };
+    return rethrowAsRequestError(error);
+  } finally {
+    delete session.activePrompt;
+  }
 }
 
 /**
